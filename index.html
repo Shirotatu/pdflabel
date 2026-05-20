@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PDFラベルメーカー</title>
+  <!-- 日本語フォント -->
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400&display=swap" rel="stylesheet">
+  <!-- jsPDF -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <!-- html2canvas（日本語テキストをブラウザのフォントでレンダリングするため） -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Noto Sans JP', sans-serif;
+      background: #f0f2f5;
+      padding: 24px;
+    }
+    h1 {
+      font-size: 22px;
+      color: #1a202c;
+      margin-bottom: 20px;
+    }
+    .settings {
+      background: #fff;
+      border-radius: 10px;
+      padding: 24px;
+      max-width: 560px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+    }
+    .group {
+      margin-bottom: 18px;
+    }
+    .group h2 {
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #718096;
+      margin-bottom: 10px;
+      border-bottom: 1px solid #e2e8f0;
+      padding-bottom: 6px;
+    }
+    .row {
+      display: flex;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .field label {
+      font-size: 12px;
+      color: #4a5568;
+    }
+    .field input[type="number"] {
+      width: 82px;
+      padding: 7px 10px;
+      border: 1px solid #cbd5e0;
+      border-radius: 6px;
+      font-size: 14px;
+      font-family: inherit;
+      color: #2d3748;
+      transition: border-color 0.15s;
+    }
+    .field input[type="number"]:focus {
+      outline: none;
+      border-color: #4299e1;
+      box-shadow: 0 0 0 3px rgba(66,153,225,0.15);
+    }
+    .field textarea {
+      width: 100%;
+      min-width: 300px;
+      height: 90px;
+      padding: 9px 10px;
+      border: 1px solid #cbd5e0;
+      border-radius: 6px;
+      font-family: 'Noto Sans JP', sans-serif;
+      font-size: 14px;
+      color: #2d3748;
+      resize: vertical;
+      transition: border-color 0.15s;
+    }
+    .field textarea:focus {
+      outline: none;
+      border-color: #4299e1;
+      box-shadow: 0 0 0 3px rgba(66,153,225,0.15);
+    }
+    /* ラベル枚数インジケーター */
+    .count-box {
+      border-radius: 6px;
+      padding: 10px 14px;
+      margin: 16px 0;
+      font-size: 14px;
+      border: 1px solid;
+    }
+    .count-box.ok    { background: #ebf8ff; border-color: #90cdf4; color: #2b6cb0; }
+    .count-box.error { background: #fff5f5; border-color: #feb2b2; color: #c53030; }
+    /* PDF生成ボタン */
+    .btn {
+      width: 100%;
+      padding: 13px;
+      background: #3182ce;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      font-size: 15px;
+      font-family: 'Noto Sans JP', sans-serif;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    .btn:hover    { background: #2b6cb0; }
+    .btn:disabled { background: #a0aec0; cursor: not-allowed; }
+    /* A4レンダリング用の非表示エリア（画面外に配置） */
+    #render-area {
+      position: fixed;
+      top: -9999px;
+      left: -9999px;
+      visibility: hidden;
+    }
+    /* A4ページコンテナ */
+    .a4-page { position: relative; background: #fff; }
+    /* ラベル1枚 */
+    .label-cell {
+      position: absolute;
+      border: 1px solid #000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    /* ラベル内テキスト */
+    .label-text {
+      white-space: pre-wrap;
+      word-break: break-all;
+      text-align: center;
+      font-family: 'Noto Sans JP', sans-serif;
+    }
+  </style>
+</head>
+<body>
+  <h1>PDFラベルメーカー</h1>
+
+  <div class="settings">
+
+    <!-- 用紙余白 -->
+    <div class="group">
+      <h2>用紙余白（mm）</h2>
+      <div class="row">
+        <div class="field"><label>上</label><input type="number" id="mt" value="5" min="0" step="0.5"></div>
+        <div class="field"><label>下</label><input type="number" id="mb" value="5" min="0" step="0.5"></div>
+        <div class="field"><label>左</label><input type="number" id="ml" value="5" min="0" step="0.5"></div>
+        <div class="field"><label>右</label><input type="number" id="mr" value="5" min="0" step="0.5"></div>
+      </div>
+    </div>
+
+    <!-- ラベルサイズ -->
+    <div class="group">
+      <h2>ラベルサイズ（mm）</h2>
+      <div class="row">
+        <div class="field"><label>幅</label><input type="number" id="lw" value="90" min="1" step="0.5"></div>
+        <div class="field"><label>高さ</label><input type="number" id="lh" value="30" min="1" step="0.5"></div>
+      </div>
+    </div>
+
+    <!-- ラベル間隔 -->
+    <div class="group">
+      <h2>ラベル間隔（mm）</h2>
+      <div class="row">
+        <div class="field"><label>水平</label><input type="number" id="gh" value="2" min="0" step="0.5"></div>
+        <div class="field"><label>垂直</label><input type="number" id="gv" value="2" min="0" step="0.5"></div>
+      </div>
+    </div>
+
+    <!-- テキスト -->
+    <div class="group">
+      <h2>印字テキスト</h2>
+      <div class="row" style="margin-bottom:10px;">
+        <div class="field"><label>フォントサイズ（pt）</label><input type="number" id="fs" value="12" min="1" step="1"></div>
+      </div>
+      <div class="field">
+        <label>内容（全ラベル共通）</label>
+        <textarea id="txt" placeholder="ここにテキストを入力してください&#10;改行も反映されます"></textarea>
+      </div>
+    </div>
+
+    <!-- ラベル枚数表示 -->
+    <div id="count-box" class="count-box ok">計算中...</div>
+
+    <!-- PDF生成ボタン -->
+    <button class="btn" id="btn">PDFを生成</button>
+  </div>
+
+  <!-- A4ページの非表示レンダリングエリア -->
+  <div id="render-area"></div>
+
+  <script>
+    // A4用紙サイズ (mm)
+    const A4_W = 210;
+    const A4_H = 297;
+    // 96dpi における mm→px 変換係数
+    const MM2PX = 96 / 25.4;
+
+    // number型inputの値を取得するヘルパー
+    function n(id) { return parseFloat(document.getElementById(id).value) || 0; }
+
+    // 現在の設定から列数・行数を計算する
+    function calcGrid() {
+      const lw = n('lw'), lh = n('lh');
+      const gh = n('gh'), gv = n('gv');
+      const mt = n('mt'), mb = n('mb'), ml = n('ml'), mr = n('mr');
+      const cols = Math.floor((A4_W - ml - mr + gh) / (lw + gh));
+      const rows = Math.floor((A4_H - mt - mb + gv) / (lh + gv));
+      return { cols: Math.max(0, cols), rows: Math.max(0, rows) };
+    }
+
+    // ラベル枚数表示を更新する
+    function updateCount() {
+      const { cols, rows } = calcGrid();
+      const box = document.getElementById('count-box');
+      if (cols > 0 && rows > 0) {
+        box.textContent = `${cols} 列 × ${rows} 行 ＝ ${cols * rows} 枚 / ページ`;
+        box.className = 'count-box ok';
+      } else {
+        box.textContent = 'ラベルが用紙に収まりません。設定値を確認してください。';
+        box.className = 'count-box error';
+      }
+    }
+
+    // レンダリングエリアにA4ページを構築する
+    function buildPage() {
+      const lw = n('lw'), lh = n('lh');
+      const gh = n('gh'), gv = n('gv');
+      const mt = n('mt'), ml = n('ml');
+      const fs = n('fs');
+      const text = document.getElementById('txt').value;
+      const { cols, rows } = calcGrid();
+
+      // A4サイズのコンテナ
+      const page = document.createElement('div');
+      page.className = 'a4-page';
+      page.style.width  = (A4_W * MM2PX) + 'px';
+      page.style.height = (A4_H * MM2PX) + 'px';
+
+      // 各ラベルを絶対配置で配置
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const x = (ml + c * (lw + gh)) * MM2PX;
+          const y = (mt + r * (lh + gv)) * MM2PX;
+
+          const cell = document.createElement('div');
+          cell.className = 'label-cell';
+          cell.style.left   = x + 'px';
+          cell.style.top    = y + 'px';
+          cell.style.width  = (lw * MM2PX) + 'px';
+          cell.style.height = (lh * MM2PX) + 'px';
+
+          const span = document.createElement('div');
+          span.className = 'label-text';
+          span.style.fontSize = fs + 'pt';
+          span.textContent = text;
+
+          cell.appendChild(span);
+          page.appendChild(cell);
+        }
+      }
+      return page;
+    }
+
+    // PDFを生成してダウンロードする
+    async function generatePDF() {
+      const { cols, rows } = calcGrid();
+      if (cols <= 0 || rows <= 0) {
+        alert('ラベルが用紙に収まりません。設定値を確認してください。');
+        return;
+      }
+
+      const btn = document.getElementById('btn');
+      btn.disabled = true;
+      btn.textContent = 'PDF生成中...';
+
+      try {
+        // 非表示エリアにA4ページを配置
+        const area = document.getElementById('render-area');
+        area.innerHTML = '';
+        area.appendChild(buildPage());
+
+        // フォントの読み込み完了まで待機
+        await document.fonts.ready;
+
+        // html2canvas でA4ページをキャプチャ（scale:2 で高解像度）
+        const canvas = await html2canvas(area.firstChild, {
+          scale: 2,
+          useCORS: true,
+          backgroundColor: '#ffffff',
+          logging: false,
+        });
+
+        // jsPDF にキャプチャ画像をA4サイズで貼り付け
+        const { jsPDF } = window.jspdf;
+        const pdf = new jsPDF('p', 'mm', 'a4');
+        pdf.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, A4_W, A4_H);
+        pdf.save('labels.pdf');
+
+      } catch (err) {
+        console.error(err);
+        alert('PDF生成中にエラーが発生しました。');
+      } finally {
+        document.getElementById('render-area').innerHTML = '';
+        btn.disabled = false;
+        btn.textContent = 'PDFを生成';
+      }
+    }
+
+    // 全inputの変更時にラベル枚数を再計算する
+    document.querySelectorAll('input[type="number"]').forEach(el => {
+      el.addEventListener('input', updateCount);
+    });
+    document.getElementById('btn').addEventListener('click', generatePDF);
+
+    // 初期表示
+    updateCount();
+  </script>
+</body>
+</html>
